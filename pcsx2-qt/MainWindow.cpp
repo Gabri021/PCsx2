@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "AboutDialog.h"
+#include "BrowserProcess.h"
 #include "AutoUpdaterDialog.h"
 #include "CoverDownloadDialog.h"
 #include "DisplayWidget.h"
@@ -566,6 +567,8 @@ void MainWindow::connectSignals()
 	connect(m_ui.actionAbout, &QAction::triggered, this, &MainWindow::onAboutActionTriggered);
 	connect(m_ui.actionCheckForUpdates, &QAction::triggered, this, [this]() { checkForUpdates(true, true); });
 	connect(m_ui.actionOpenDataDirectory, &QAction::triggered, this, &MainWindow::onToolsOpenDataDirectoryTriggered);
+	m_ui.actionBrowser->setVisible(BrowserProcess::IsAvailable());
+	connect(m_ui.actionBrowser, &QAction::triggered, this, []() { BrowserProcess::Open(false); });
 	connect(m_ui.actionCoverDownloader, &QAction::triggered, this, &MainWindow::onToolsCoverDownloaderTriggered);
 	connect(m_ui.actionControllerTester, &QAction::triggered, this, &MainWindow::onToolsControllerTesterTriggered);
 	connect(m_ui.actionShowFavoriteIcons, &QAction::triggered, this, &MainWindow::onShowFavoriteIconsTriggered);
@@ -817,6 +820,9 @@ void MainWindow::quit()
 	// Ensure subwindows are removed before quitting. That way the log window cancelling
 	// the close event won't cancel the quit process.
 	destroySubWindows();
+
+	// This closes the windows as well, and closeEvent() mustn't ask again.
+	m_is_closing = true;
 	QGuiApplication::quit();
 }
 
@@ -2705,6 +2711,13 @@ void MainWindow::showEvent(QShowEvent* event)
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+	// Not when it's closed by the program itself, then it was asked already.
+	if (!m_is_closing && isVisible() && !g_emu_thread->isRunningFullscreenUI() && !BrowserProcess::ConfirmExit(this))
+	{
+		event->ignore();
+		return;
+	}
+
 	// If there's no VM, we can just exit as normal.
 	if (!s_vm_valid || !m_display_created)
 	{

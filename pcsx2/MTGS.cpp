@@ -8,10 +8,13 @@
 #include "Host.h"
 #include "IconsFontAwesome.h"
 #include "VMManager.h"
+#include "WebBrowser.h"
 
 #include "common/FPControl.h"
 #include "common/ScopedGuard.h"
 #include "common/StringUtil.h"
+#include "common/Threading.h"
+#include "common/Timer.h"
 #include "common/WrappedMemCopy.h"
 
 #include <list>
@@ -328,8 +331,18 @@ void MTGS::MainLoop()
 		{
 			if (!s_sem_event.CheckForWork())
 			{
-				GSPresentCurrentFrame();
-				GSThrottlePresentation();
+				// Nobody sees the menu behind the browser, one picture per second keeps it alive.
+				static Common::Timer s_covered_timer;
+				if (WebBrowser::IsInFront() && s_covered_timer.GetTimeMilliseconds() < 1000.0)
+				{
+					Threading::Sleep(10);
+				}
+				else
+				{
+					s_covered_timer.Reset();
+					GSPresentCurrentFrame();
+					GSThrottlePresentation();
+				}
 			}
 		}
 		else

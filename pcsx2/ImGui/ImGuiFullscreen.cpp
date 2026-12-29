@@ -2520,7 +2520,8 @@ bool ImGuiFullscreen::BeginHorizontalMenu(const char* name, const ImVec2& positi
 
 	const float item_padding = LayoutScale(LAYOUT_HORIZONTAL_MENU_PADDING);
 	const float item_width = LayoutScale(LAYOUT_HORIZONTAL_MENU_ITEM_WIDTH);
-	const float item_spacing = LayoutScale(30.0f);
+	// Five are almost as wide as the screen.
+	const float item_spacing = std::clamp((size.x - static_cast<float>(num_items) * item_width) / static_cast<float>(num_items + 1), 0.0f, LayoutScale(30.0f));
 	const float menu_width = static_cast<float>(num_items) * (item_width + item_spacing) - item_spacing;
 	const float menu_height = LayoutScale(LAYOUT_HORIZONTAL_MENU_HEIGHT);
 
@@ -2758,6 +2759,12 @@ void ImGuiFullscreen::DrawFileSelector()
 	ImGui::OpenPopup(s_file_selector_title.c_str());
 
 	FileSelectorItem* selected = nullptr;
+	const auto open_directory = [](std::string path) {
+		SetFileSelectorDirectory(std::move(path));
+		// The item which was chosen isn't there anymore, without this nothing would be marked.
+		GImGui->NavId = 0;
+		QueueResetFocus(FocusResetType::Other);
+	};
 
 	ImGui::PushFont(g_large_font.first, g_large_font.second);
 	ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, LayoutScale(LAYOUT_WINDOW_ROUNDING));
@@ -2829,7 +2836,7 @@ void ImGuiFullscreen::DrawFileSelector()
 		}
 		else
 		{
-			SetFileSelectorDirectory(std::move(selected->full_path));
+			open_directory(std::move(selected->full_path));
 		}
 	}
 	else if (directory_selected)
@@ -2844,8 +2851,7 @@ void ImGuiFullscreen::DrawFileSelector()
 	}
 	else if (parent_wanted)
 	{
-		SetFileSelectorDirectory(std::move(s_file_selector_items.front().full_path));
-		QueueResetFocus(FocusResetType::Other);
+		open_directory(std::move(s_file_selector_items.front().full_path));
 	}
 }
 

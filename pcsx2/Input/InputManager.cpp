@@ -9,6 +9,7 @@
 #include "SIO/Sio.h"
 #include "USB/USB.h"
 #include "VMManager.h"
+#include "WebBrowser.h"
 #include "LayeredSettingsInterface.h"
 
 #include "common/Assertions.h"
@@ -1112,6 +1113,10 @@ bool InputManager::IsAxisHandler(const InputEventHandler& handler)
 bool InputManager::InvokeEvents(InputBindingKey key, float value, GenericInputBinding generic_key,
 	GenericInputBinding axis_neg_key, GenericInputBinding axis_pos_key)
 {
+	// The browser uses the same controllers. Nothing is held down anymore while it's in front.
+	if (WebBrowser::IsInFront())
+		value = 0.0f;
+
 	if (DoEventHook(key, value))
 		return true;
 

@@ -26,6 +26,7 @@
 #include "common/SettingsWrapper.h"
 #include "common/StringUtil.h"
 
+#include "pcsx2/WebBrowser.h"
 #include "pcsx2/PrecompiledHeader.h"
 
 #include "pcsx2/Achievements.h"
@@ -371,6 +372,19 @@ bool Host::InBatchMode()
 bool Host::InNoGUIMode()
 {
 	return false;
+}
+
+bool Host::IsWebBrowserAvailable()
+{
+	return false;
+}
+
+void Host::OpenWebBrowser(bool show_downloads)
+{
+}
+
+void Host::UpdateWebBrowserSettings()
+{
 }
 
 bool Host::ShouldPreferHostFileSelector()

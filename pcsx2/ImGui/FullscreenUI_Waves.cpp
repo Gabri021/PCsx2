@@ -22,6 +22,7 @@
 #include "ImGui/MenuSounds.h"
 #include "ImGui/StartupSound.h"
 #include "VMManager.h"
+#include "WebBrowser.h"
 
 #include "common/FileSystem.h"
 #include "common/Image.h"
@@ -2436,14 +2437,30 @@ namespace
 		const char* name;
 		const char* icon;
 	};
-	constexpr std::array<PageInfo, 4> s_pages = {{
+	constexpr std::array<PageInfo, 5> s_all_pages = {{
 		{FullscreenUI::MainWindowType::GameList, FSUI_NSTR("Game Library"), "fullscreenui/media-cdrom.svg"},
 		{FullscreenUI::MainWindowType::StartGame, FSUI_NSTR("Start Game"), "fullscreenui/start-game.svg"},
+		{FullscreenUI::MainWindowType::Browser, FSUI_NSTR("Browser"), "fullscreenui/browser.svg"},
 		{FullscreenUI::MainWindowType::Settings, FSUI_NSTR("Settings"), "fullscreenui/applications-system.svg"},
 		{FullscreenUI::MainWindowType::Exit, FSUI_NSTR("Exit"), "fullscreenui/exit.svg"},
 	}};
 	constexpr float PAGES_HEIGHT = 78.0f;
 } // namespace
+
+/// The browser isn't part of every build.
+static std::span<const PageInfo> GetPages()
+{
+	static const std::vector<PageInfo> pages = []() {
+		std::vector<PageInfo> result;
+		for (const PageInfo& page : s_all_pages)
+		{
+			if (page.window != FullscreenUI::MainWindowType::Browser || Host::IsWebBrowserAvailable())
+				result.push_back(page);
+		}
+		return result;
+	}();
+	return pages;
+}
 
 static ImU32 FadeColor(ImU32 color, float alpha)
 {
@@ -2458,8 +2475,9 @@ static float GetPageStep()
 
 static s32 GetCurrentPage()
 {
-	const auto it = std::find_if(s_pages.begin(), s_pages.end(), [](const PageInfo& page) { return page.window == FullscreenUI::s_current_main_window; });
-	return (it != s_pages.end()) ? static_cast<s32>(it - s_pages.begin()) : -1;
+	const std::span<const PageInfo> pages = GetPages();
+	const auto it = std::find_if(pages.begin(), pages.end(), [](const PageInfo& page) { return page.window == FullscreenUI::s_current_main_window; });
+	return (it != pages.end()) ? static_cast<s32>(it - pages.begin()) : -1;
 }
 
 bool FullscreenUI::ArePagesEnabled()
@@ -2490,7 +2508,8 @@ bool FullscreenUI::ArePagesBusy()
 
 void FullscreenUI::SwitchToPage(s32 page)
 {
-	switch (s_pages[page].window)
+	const MainWindowType window = GetPages()[page].window;
+	switch (window)
 	{
 		case MainWindowType::GameList:
 			SwitchToGameList();
@@ -2499,7 +2518,7 @@ void FullscreenUI::SwitchToPage(s32 page)
 			SwitchToSettings();
 			break;
 		default:
-			s_current_main_window = s_pages[page].window;
+			s_current_main_window = window;
 			break;
 	}
 	QueueResetFocus(FocusResetType::WindowChanged);
@@ -2563,6 +2582,7 @@ void FullscreenUI::AnimatePage(bool keep_background)
 void FullscreenUI::DrawPages()
 {
 	const s32 page = s_page;
+	const std::span<const PageInfo> pages = GetPages();
 	const double now = ImGui::GetTime();
 	if (page < 0)
 		return;
@@ -2582,7 +2602,7 @@ void FullscreenUI::DrawPages()
 	ImDrawList* dl = ImGui::GetWindowDrawList();
 
 	const float middle = S(0.0f, 39.0f).y;
-	const bool cases = (s_pages[page].window == MainWindowType::GameList && s_game_list_view == GameListView::Cases);
+	const bool cases = (pages[page].window == MainWindowType::GameList && s_game_list_view == GameListView::Cases);
 	const bool own_look = AreWavesEnabled() || cases;
 	const ImVec4& theme_text = ImGuiFullscreen::UIPrimaryTextColor;
 	if (!own_look)
@@ -2595,27 +2615,29 @@ void FullscreenUI::DrawPages()
 	const bool gamepad = IsGamepadInputSource();
 	const char* const left_key = gamepad ? ICON_PF_LEFT_SHOULDER_L1 : ICON_PF_KEY_Q;
 	const char* const right_key = gamepad ? ICON_PF_RIGHT_SHOULDER_R1 : ICON_PF_KEY_E;
-	std::array<const char*, s_pages.size()> names;
-	std::array<float, s_pages.size() + 1> edges = {};
+	std::array<const char*, s_all_pages.size()> names;
+	std::array<float, s_all_pages.size() + 1> edges = {};
 	float zoom = 1.0f;
 	const auto measure = [&]() {
-		for (size_t i = 0; i < s_pages.size(); i++)
+		for (size_t i = 0; i < pages.size(); i++)
 		{
-			names[i] = Host::TranslateToCString(TR_CONTEXT, s_pages[i].name);
+			names[i] = Host::TranslateToCString(TR_CONTEXT, pages[i].name);
 			edges[i + 1] = edges[i] + S(66.0f * zoom) + TextSize(S(20.0f * zoom), names[i]).x;
 		}
 	};
 	measure();
-	if (edges.back() > S(640.0f))
+	const float& total = edges[pages.size()];
+	const float room_for_pages = (pages.size() > 4) ? 730.0f : 640.0f;
+	if (total > S(room_for_pages))
 	{
-		zoom = S(635.0f) / edges.back();
+		zoom = S(room_for_pages - 5.0f) / total;
 		measure();
 	}
-	const float left = std::floor(S(610.0f, 0.0f).x - edges.back() * 0.5f); // the battery and the clock need more room on the right
+	const float left = std::floor(S(610.0f, 0.0f).x - total * 0.5f); // the battery and the clock need more room on the right
 	const float half = S(23.0f), text_size = S(20.0f * zoom), icon = S(24.0f * zoom);
 
 	// Frosted glass
-	const ImVec2 bar_min(left - S(6.0f), middle - half - S(6.0f)), bar_max(left + edges.back() + S(6.0f), middle + half + S(6.0f));
+	const ImVec2 bar_min(left - S(6.0f), middle - half - S(6.0f)), bar_max(left + total + S(6.0f), middle + half + S(6.0f));
 	dl->AddRectFilled(bar_min, bar_max, PANEL.Pack((own_look ? 0.66f : 0.92f) * alpha), half + S(6.0f));
 	dl->AddRect(bar_min, bar_max, WHITE.Pack(0.14f * alpha), half + S(6.0f), S(1.0f));
 
@@ -2643,7 +2665,7 @@ void FullscreenUI::DrawPages()
 	dl->AddRect(light_min, light_max, light.Pack(alpha), half, S(1.0f));
 
 	s32 chosen = page;
-	for (s32 i = 0; i < static_cast<s32>(s_pages.size()); i++)
+	for (s32 i = 0; i < static_cast<s32>(pages.size()); i++)
 	{
 		// Lights up while the light is on it
 		const float width = edges[i + 1] - edges[i];
@@ -2651,7 +2673,7 @@ void FullscreenUI::DrawPages()
 		const ImU32 color = Color::Hex(0xa9b6cf).Mix(WHITE, covered).Pack(alpha);
 		const float x = left + edges[i] + S(16.0f * zoom);
 		const ImVec2 icon_min(std::floor(x), std::floor(middle - icon * 0.5f)), icon_size(icon, icon);
-		if (GSTexture* const texture = ImGuiFullscreen::GetCachedSvgTexture(s_pages[i].icon, icon_size, SvgScaling::Fit))
+		if (GSTexture* const texture = ImGuiFullscreen::GetCachedSvgTexture(pages[i].icon, icon_size, SvgScaling::Fit))
 		{
 			const ImVec2 uv(icon / static_cast<float>(texture->GetWidth()), icon / static_cast<float>(texture->GetHeight()));
 			dl->AddImage(reinterpret_cast<ImTextureID>(texture->GetNativeHandle()), icon_min, ImVec2(icon_min.x + icon, icon_min.y + icon),
@@ -2675,7 +2697,7 @@ void FullscreenUI::DrawPages()
 		const bool tapped = ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
 		                    ImGui::IsMouseHoveringRect(ImVec2(x - S(8.0f), bar_min.y), ImVec2(x + width + S(8.0f), bar_max.y), false);
 		if (input && (tapped || ImGui::IsKeyPressed(button, false) || ImGui::IsKeyPressed(keyboard, false)))
-			chosen = (page + step + static_cast<s32>(s_pages.size())) % static_cast<s32>(s_pages.size());
+			chosen = (page + step + static_cast<s32>(pages.size())) % static_cast<s32>(pages.size());
 	};
 	key(left_key, bar_min.x - S(12.0f), ImGuiKey_GamepadL1, ImGuiKey_Q, -1);
 	key(right_key, bar_max.x + S(12.0f), ImGuiKey_GamepadR1, ImGuiKey_E, 1);
