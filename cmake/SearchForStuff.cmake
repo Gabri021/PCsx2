@@ -114,6 +114,15 @@ if(ENABLE_QT_UI)
 
 	# The docking system for the debugger.
 	find_package(KDDockWidgets-qt6 2.3.0 REQUIRED)
+
+	# It's a big library, so PCSX2 can also be built without it.
+	if(ENABLE_BROWSER)
+		find_package(Qt6 COMPONENTS Network WebEngineCore WebEngineWidgets)
+		if(NOT TARGET Qt6::WebEngineWidgets)
+			message(WARNING "Qt WebEngine wasn't found, building without the browser.")
+			set(ENABLE_BROWSER OFF)
+		endif()
+	endif()
 endif()
 
 if(WIN32 AND ARCH_X86)

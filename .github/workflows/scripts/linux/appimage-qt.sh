@@ -82,6 +82,12 @@ for lib in "${MANUAL_LIBS[@]}"; do
 	EXTRA_LIBS_ARGS+=( "--library=$srcpath" )
 done
 
+# The browser is a program of its own, it isn't there when Qt WebEngine is missing.
+BROWSER_ARGS=()
+if [ -f "$BUILDDIR/bin/pcsx2-browser" ]; then
+	BROWSER_ARGS+=( "--executable=$BUILDDIR/bin/pcsx2-browser" )
+fi
+
 # Why the nastyness? linuxdeploy strips our main binary, and there's no option to turn it off.
 # It also doesn't strip the Qt libs. We can't strip them after running linuxdeploy, because
 # patchelf corrupts the libraries (but they still work), but patchelf+strip makes them crash
@@ -111,7 +117,7 @@ EXTRA_PLATFORM_PLUGINS="libqwayland.so" \
 DEPLOY_PLATFORM_THEMES="1" \
 QMAKE="$DEPSDIR/bin/qmake" \
 NO_STRIP="1" \
-$LINUXDEPLOY --plugin qt --appdir="$OUTDIR" --executable="$BUILDDIR/bin/pcsx2-qt" ${EXTRA_LIBS_ARGS[@]} \
+$LINUXDEPLOY --plugin qt --appdir="$OUTDIR" --executable="$BUILDDIR/bin/pcsx2-qt" ${BROWSER_ARGS[@]} ${EXTRA_LIBS_ARGS[@]} \
 --desktop-file="net.pcsx2.PCSX2.desktop" --icon-file="PCSX2.png"
 
 echo "Copying resources into AppDir..."
@@ -124,6 +130,29 @@ mv "$DEPSDIR.bak" "$DEPSDIR"
 # Fix up translations.
 rm -fr "$OUTDIR/usr/bin/translations" "$OUTDIR/usr/translations"
 cp -a "$BUILDDIR/bin/translations" "$OUTDIR/usr/bin"
+
+if [ -f "$BUILDDIR/bin/pcsx2-browser" ]; then
+	echo "Copying the web engine into AppDir..."
+	mkdir -p "$OUTDIR/usr/libexec" "$OUTDIR/usr/resources" "$OUTDIR/usr/translations"
+	cp "$DEPSDIR/libexec/QtWebEngineProcess" "$OUTDIR/usr/libexec"
+	patchelf --set-rpath '$ORIGIN/../lib' "$OUTDIR/usr/libexec/QtWebEngineProcess"
+	cp "$DEPSDIR"/resources/{icudtl.dat,v8_context_snapshot.bin,qtwebengine_resources*.pak} "$OUTDIR/usr/resources"
+	# Only for the tools for web developers, which can't be opened here.
+	rm -f "$OUTDIR/usr/resources/qtwebengine_devtools_resources.pak"
+	cp -a "$DEPSDIR/translations/qtwebengine_locales" "$OUTDIR/usr/translations"
+
+	# NSS checks certificates and loads the other half of itself later, linuxdeploy doesn't know about that.
+	# Both halves have to be the same version, so never mix them with the ones of the system.
+	NSS_DIR=$(dirname "$(ldd "$DEPSDIR/lib/libQt6WebEngineCore.so.6" | awk '/libnss3\.so/ { print $3 }')")
+	for lib in libnspr4 libplc4 libplds4 libnss3 libnssutil3 libsmime3 libssl3 libsoftokn3 libfreebl3 libfreeblpriv3 libnssckbi; do
+		for path in "$NSS_DIR/$lib.so" "$NSS_DIR/nss/$lib.so"; do
+			if [ -f "$path" ]; then
+				cp -L "$path" "$OUTDIR/usr/lib"
+				patchelf --set-rpath '$ORIGIN' "$OUTDIR/usr/lib/$lib.so"
+			fi
+		done
+	done
+fi
 
 # Generate AppStream meta-info.
 echo "Generating AppStream metainfo..."

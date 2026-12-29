@@ -52,6 +52,11 @@ if(ENABLE_QT_UI)
 	add_subdirectory(pcsx2-qt)
 endif()
 
+if(ENABLE_QT_UI AND ENABLE_BROWSER)
+	add_subdirectory(pcsx2-browser)
+	add_dependencies(pcsx2-qt pcsx2-browser)
+endif()
+
 # Updater is Windows only for now.
 if (WIN32)
 	add_subdirectory(updater)
