@@ -1,0 +1,106 @@
+name: Linux AppImage
+
+# This repository is for personal use on a Steam Deck, so there's only this one build: Linux, as an AppImage.
+# It runs on minor releases only: deck-14.1.0 and deck-14.2.0, but not deck-14.1.1 or deck-15.0.0.
+# For anything else, start it by hand and give it an existing tag.
+# The tags must not look like v1.2.3, that turns on the updater, which installs the official PCSX2.
+on:
+  push:
+    tags:
+      - "deck-[0-9]+.[1-9]*.0"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, e.g. deck-14.1.1"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release-${{ inputs.tag || github.ref_name }}
+
+jobs:
+  appimage:
+    name: Steam Deck AppImage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^deck-[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG is not like deck-14.1.0"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "::error::$TAG is not on main, merge the release branch first"; exit 1; }
+
+      - name: Download dependencies
+        run: |
+          DEPS_TAG="build-deps-$(.github/workflows/scripts/linux/deck-deps.sh id)"
+          gh release download "$DEPS_TAG" --pattern deps.tar.zst --dir "$RUNNER_TEMP" || {
+            echo "::error::No dependencies for this version. Upload deps.tar.zst to a pre-release named $DEPS_TAG, see docs/RELEASING.md"
+            exit 1
+          }
+          sudo mkdir -p /w && sudo chown "$USER" /w
+          .github/workflows/scripts/linux/deck-deps.sh unpack "$RUNNER_TEMP/deps.tar.zst"
+          rm "$RUNNER_TEMP/deps.tar.zst"
+
+      - name: Install packages
+        run: |
+          sudo tools/retry.sh apt-get update
+          sudo tools/retry.sh apt-get -y install --no-install-recommends \
+            clang-18 lld-18 llvm-18 cmake extra-cmake-modules file ninja-build patchelf pkg-config zstd \
+            libaio-dev libasound2-dev libcurl4-openssl-dev libdbus-1-dev libdecor-0-dev libdrm-dev libegl-dev libevdev-dev libfontconfig-dev \
+            libfreetype-dev libgbm-dev libgl-dev libgles-dev libgtk-3-dev libgudev-1.0-dev libharfbuzz-dev libinput-dev libnspr4-dev libnss3-dev \
+            libopengl-dev libopus-dev libpcap-dev libpci-dev libpipewire-0.3-dev libpulse-dev libsnappy-dev libssl-dev libudev-dev libva-dev \
+            libvpl-dev libvpl2 libwayland-dev libx11-dev libx11-xcb-dev libx264-dev libxcb-composite0-dev libxcb-cursor-dev libxcb-damage0-dev \
+            libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev libxcb-keysyms1-dev libxcb-present-dev libxcb-randr0-dev libxcb-render-util0-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-shm0-dev libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xinput-dev \
+            libxcb-xkb-dev libxcb1-dev libxcomposite-dev libxcursor-dev libxdamage-dev libxext-dev libxi-dev libxkbcommon-x11-dev \
+            libxkbfile-dev libxrandr-dev libxshmfence-dev libxss-dev libxtst-dev zlib1g-dev
+
+      - name: Download game patches
+        run: curl -fL --retry 5 -o bin/resources/patches.zip https://github.com/PCSX2/pcsx2_patches/releases/latest/download/patches.zip
+
+      # Same options as Waves 14. Without PCSX2_CPU_TARGET, the build is made for the server's processor.
+      - name: Build
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON \
+            -DCMAKE_PREFIX_PATH=/w/deps \
+            -DCMAKE_C_COMPILER=clang-18 \
+            -DCMAKE_CXX_COMPILER=clang++-18 \
+            -DCMAKE_EXE_LINKER_FLAGS_INIT="-fuse-ld=lld" \
+            -DCMAKE_MODULE_LINKER_FLAGS_INIT="-fuse-ld=lld" \
+            -DPCSX2_CPU_TARGET=x86-64-v3 \
+            -DCMAKE_C_FLAGS=-mtune=znver2 \
+            -DCMAKE_CXX_FLAGS=-mtune=znver2 \
+            -DLTO_PCSX2_CORE=ON \
+            -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON \
+            -DENABLE_SETCAP=OFF \
+            -DUSE_LINKED_FFMPEG=ON
+          ninja -C build
+
+      - name: Test
+        run: ninja -C build unittests
+
+      - name: Package
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: |
+          NAME="PCSX2-Deck-${TAG#deck-}"
+          .github/workflows/scripts/linux/appimage-qt.sh "$PWD" "$PWD/build" /w/deps "$NAME"
+          sha256sum "$NAME.AppImage" > "$NAME.AppImage.sha256"
+
+      - name: Publish release
+        run: |
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "PCSX2 Deck ${TAG#deck-}" --generate-notes
+          gh release upload "$TAG" PCSX2-Deck-*.AppImage PCSX2-Deck-*.AppImage.sha256 --clobber
