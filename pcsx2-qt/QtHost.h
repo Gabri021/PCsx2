@@ -243,6 +243,9 @@ namespace QtHost
 	/// Sets the icon theme, based on the current style (light/dark).
 	void SetIconThemeFromStyle();
 
+	/// Returns true in Gaming Mode of the Steam Deck, unless a frontend starts games directly.
+	bool ShouldUseGamingModeInterface();
+
 	/// Returns true if the calling thread is the UI thread.
 	bool IsOnUIThread();
 

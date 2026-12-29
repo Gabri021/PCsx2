@@ -17,6 +17,8 @@ target_sources(pcsx2-qt PRIVATE
 	AutoUpdaterDialog.ui
 	ColorPickerButton.cpp
 	ColorPickerButton.h
+	BrowserProcess.cpp
+	BrowserProcess.h
 	CoverDownloadDialog.cpp
 	CoverDownloadDialog.h
 	CoverDownloadDialog.ui

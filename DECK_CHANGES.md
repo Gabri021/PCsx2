@@ -1,6 +1,7 @@
 # Changes in PCSX2 Deck
 
-Each change is its own commit. Undo one with `git revert <commit>`, then rebuild.
+Undo a change with `git revert <commit>`, then rebuild. The commits with a number are older than this repository, here they're
+all part of the first one.
 
 | Commit | Change | Can be turned off without rebuilding? |
 |---|---|---|
@@ -46,6 +47,8 @@ Each change is its own commit. Undo one with `git revert <commit>`, then rebuild
 | `d7ab005` | Background Blur starts at almost nothing and grows evenly, and never touches the picture of the selected game | Yes, *Settings > Interface > Background Blur* at 0% |
 | `fc8bcdf` | Lighter game cases: dark glass, lit from below in the color of the game; the selected one shows a hint of its cover | No |
 | `751bed8` | Nine looks for the battery, orange when it's almost empty and green while charging | Yes, *Settings > On-Screen Display > Battery Look*, "Outline" is the old one |
+| `feature/browser` | Browser on the home page (Open Browser, Downloads, Download Folder): tabs, bookmarks, history, downloads in the background. It's a program of its own (`pcsx2-browser`) that only runs while it's open or downloading, and gives way to games. Also in the menu Tools on the desktop | It never starts by itself. Settings > Interface > Pause Downloads While Playing. Left out completely with `-DENABLE_BROWSER=OFF` |
+| `feature/browser` | Fix: after opening a folder with fewer entries in the file selector, nothing was marked and the controller was stuck | No (fault fixed) |
 
 ## Work by others
 

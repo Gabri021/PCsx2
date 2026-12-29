@@ -11,6 +11,10 @@ fi
 # Users may want to use system ffmpeg for additional features
 : ${BUILD_FFMPEG:=0}
 
+# The built-in browser needs Qt WebEngine. It takes hours to build, without it PCSX2 is built without the browser.
+# Node.js 20 or newer, gperf, bison and flex have to be installed for it.
+: ${BUILD_WEBENGINE:=0}
+
 SCRIPTDIR=$(realpath $(dirname "${BASH_SOURCE[0]}"))
 NPROCS="$(getconf _NPROCESSORS_ONLN)"
 INSTALLDIR="$1"
@@ -20,6 +24,7 @@ fi
 
 QT=6.12.1
 QTAPNG=1.3.0
+QTWEBENGINE=6.140.1
 
 FFMPEG=9.0.1
 LIBBACKTRACE=ad106d5fdd5d960bd33fae1c48a351af567fd075
@@ -77,6 +82,20 @@ f924178e75e3293082481b25ed64d5e48a795b479dac3bd3c83d23070855df42  shaderc-$SHADE
 a6cb1b300bb8171795e116457e858e555334749f9cacaed8068ae0ef8681110c  shaderc-spirv-headers-$SHADERC_SPIRVHEADERS.tar.gz
 e156be0bd81c8812f1bff8e520422bfa9df61b3045587b9eb483185f1074a7b2  shaderc-spirv-tools-$SHADERC_SPIRVTOOLS.tar.gz
 EOF
+
+if [ "$BUILD_WEBENGINE" -ne 0 ]; then
+	grep . >> SHASUMS <<EOF
+f8c5b9c91eca0927198918c537d1b4d515f96dc9a3b178a88a1ff1d2f85c7877  qtshadertools-everywhere-src-$QT.tar.xz
+91853e52d7ba958bfd85ea46b5efcf4a3b28b02e7bcd0e7c97a7b797ed6d1ecc  qtdeclarative-everywhere-src-$QT.tar.xz
+1bbaf9a23f807f3d1dd749b85bd9c145e8ee9ca9361e00b2321897904209d09e  qtwebchannel-everywhere-src-$QT.tar.xz
+41178e50c07c5c2d33e6852b7eca50a45124a492872fc0cad6ad056cb4e6f9d3  qtwebengine-everywhere-src-$QTWEBENGINE.tar.xz
+EOF
+	for file in qtshadertools-everywhere-src-$QT qtdeclarative-everywhere-src-$QT qtwebchannel-everywhere-src-$QT; do
+		[ -f "$file.tar.xz" ] || curl -L -O "https://download.qt.io/official_releases/qt/${QT%.*}/$QT/submodules/$file.tar.xz"
+	done
+	[ -f "qtwebengine-everywhere-src-$QTWEBENGINE.tar.xz" ] || \
+		curl -L -O "https://download.qt.io/official_releases/qtwebengine/${QTWEBENGINE%.*}/$QTWEBENGINE/src/qtwebengine-everywhere-src-$QTWEBENGINE.tar.xz"
+fi
 
 if ! shasum -sa 256 --check SHASUMS 2> /dev/null; then
 	curl -L \
@@ -215,13 +234,15 @@ cd ..
 # -qt-doubleconversion avoids a dependency on libdouble-conversion.
 # ICU avoids pulling in a bunch of large libraries, and hopefully we can get away without it.
 # OpenGL is needed to render window decorations in Wayland, apparently.
+# Print support is only there for the PDF viewer of the browser.
+if [ "$BUILD_WEBENGINE" -ne 0 ]; then QT_PRINTSUPPORT=ON; else QT_PRINTSUPPORT=OFF; fi
 echo "Building Qt Base..."
 rm -fr "qtbase-everywhere-src-$QT"
 tar xf "qtbase-everywhere-src-$QT.tar.xz"
 cd "qtbase-everywhere-src-$QT"
 mkdir build
 cd build
-../configure -prefix "$INSTALLDIR" -release -dbus-linked -gui -widgets -fontconfig -qt-doubleconversion -ssl -openssl-runtime -opengl desktop -qpa xcb,wayland -xkbcommon -xcb -- --log-level=STATUS -DCMAKE_PREFIX_PATH="$INSTALLDIR" -DFEATURE_dbus=ON -DFEATURE_icu=OFF -DFEATURE_printsupport=OFF -DFEATURE_sql=OFF -DFEATURE_system_png=ON -DFEATURE_system_jpeg=ON -DFEATURE_system_zlib=ON -DFEATURE_system_freetype=ON -DFEATURE_system_harfbuzz=ON -DFEATURE_gtk3=OFF
+../configure -prefix "$INSTALLDIR" -release -dbus-linked -gui -widgets -fontconfig -qt-doubleconversion -ssl -openssl-runtime -opengl desktop -qpa xcb,wayland -xkbcommon -xcb -- --log-level=STATUS -DCMAKE_PREFIX_PATH="$INSTALLDIR" -DFEATURE_dbus=ON -DFEATURE_icu=OFF -DFEATURE_printsupport=$QT_PRINTSUPPORT -DFEATURE_cups=OFF -DFEATURE_sql=OFF -DFEATURE_system_png=ON -DFEATURE_system_jpeg=ON -DFEATURE_system_zlib=ON -DFEATURE_system_freetype=ON -DFEATURE_system_harfbuzz=ON -DFEATURE_gtk3=OFF
 cmake --build . --parallel
 ninja install
 cd ../../
@@ -344,6 +365,37 @@ cmake -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$INSTALLDIR" -DCMAKE_INSTA
 cmake --build build --parallel
 ninja -C build install
 cd ..
+
+if [ "$BUILD_WEBENGINE" -ne 0 ]; then
+	for module in qtshadertools qtdeclarative qtwebchannel; do
+		echo "Building $module..."
+		rm -fr "$module-everywhere-src-$QT"
+		tar xf "$module-everywhere-src-$QT.tar.xz"
+		cd "$module-everywhere-src-$QT"
+		mkdir build
+		cd build
+		"$INSTALLDIR/bin/qt-configure-module" .. -- -DCMAKE_PREFIX_PATH="$INSTALLDIR"
+		cmake --build . --parallel
+		ninja install
+		cd ../../
+	done
+
+	# Proprietary codecs are needed for the videos of most websites (H.264 and AAC).
+	echo "Building Qt WebEngine, this takes hours..."
+	rm -fr "qtwebengine-everywhere-src-$QTWEBENGINE"
+	tar xf "qtwebengine-everywhere-src-$QTWEBENGINE.tar.xz"
+	cd "qtwebengine-everywhere-src-$QTWEBENGINE"
+	mkdir build
+	cd build
+	# Some of the files need more than 1 GB of memory to compile, the inner ninja gets NINJAFLAGS when this is configured.
+	WEBENGINE_JOBS=$(awk -v cpus="$NPROCS" '/MemTotal/ { jobs = int($2 / 1500000); if (jobs > cpus) jobs = cpus; if (jobs < 1) jobs = 1; print jobs }' /proc/meminfo)
+	export NINJAFLAGS="-j$WEBENGINE_JOBS"
+	"$INSTALLDIR/bin/qt-configure-module" .. -webengine-proprietary-codecs -no-webengine-spellchecker -- -DCMAKE_PREFIX_PATH="$INSTALLDIR"
+	cmake --build . --parallel "$WEBENGINE_JOBS"
+	ninja install
+	unset NINJAFLAGS
+	cd ../../
+fi
 
 echo "Cleaning up..."
 cd ..

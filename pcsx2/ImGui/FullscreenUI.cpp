@@ -26,6 +26,7 @@
 #include "SupportURLs.h"
 #include "USB/USB.h"
 #include "VMManager.h"
+#include "WebBrowser.h"
 #include "ps2/BiosTools.h"
 
 #include "common/Console.h"
@@ -666,6 +667,7 @@ void FullscreenUI::Render()
 	const bool should_draw_background = (s_current_main_window == MainWindowType::Landing ||
 		s_current_main_window == MainWindowType::StartGame ||
 		s_current_main_window == MainWindowType::Exit ||
+		s_current_main_window == MainWindowType::Browser ||
 		s_current_main_window == MainWindowType::GameList ||
 		s_current_main_window == MainWindowType::GameListSettings ||
 		s_current_main_window == MainWindowType::Settings) &&
@@ -704,7 +706,7 @@ void FullscreenUI::Render()
 		DrawWaveBackground();
 		// Windows are dark glass, so the waves show through without getting in the way of the text.
 		const bool few_words = (s_current_main_window == MainWindowType::Landing || s_current_main_window == MainWindowType::Exit ||
-								s_current_main_window == MainWindowType::StartGame);
+								s_current_main_window == MainWindowType::StartGame || s_current_main_window == MainWindowType::Browser);
 		const bool two_layers = (s_current_main_window == MainWindowType::Settings);
 		ImGuiFullscreen::UIBackgroundColor = HEX_TO_IMVEC4(0x060a14, few_words ? 0x30 : (two_layers ? 0x78 : 0xb4));
 		ImGuiFullscreen::UIPrimaryColor = HEX_TO_IMVEC4(0x0d1424, 0xb4);
@@ -744,6 +746,9 @@ void FullscreenUI::Render()
 			break;
 		case MainWindowType::Exit:
 			DrawExitWindow();
+			break;
+		case MainWindowType::Browser:
+			DrawBrowserWindow();
 			break;
 		case MainWindowType::GameList:
 			DrawGameListWindow();
@@ -1212,7 +1217,20 @@ void FullscreenUI::RequestChangeDisc()
 
 void FullscreenUI::DoRequestExit()
 {
-	Host::RunOnCPUThread([]() { Host::RequestExitApplication(true); });
+	const WebBrowser::Status status = WebBrowser::GetStatus();
+	if (status.downloads == 0)
+	{
+		Host::RunOnCPUThread([]() { Host::RequestExitApplication(true); });
+		return;
+	}
+
+	OpenConfirmMessageDialog(FSUI_ICONSTR(ICON_FA_DOWNLOAD, "Downloads"),
+		fmt::format(FSUI_FSTR("The browser is still downloading: {}\n\nThe download ends when PCSX2 is closed. Do you want to close it anyway?"), WebBrowser::DescribeDownloads(status)),
+		[](bool exit) {
+			if (exit)
+				Host::RunOnCPUThread([]() { Host::RequestExitApplication(true); });
+		},
+		false);
 }
 
 void FullscreenUI::DoDesktopMode()
@@ -1588,7 +1606,7 @@ void FullscreenUI::DrawLandingWindow()
 
 	ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
 
-	if (BeginHorizontalMenu("landing_window", menu_pos, menu_size, 4))
+	if (BeginHorizontalMenu("landing_window", menu_pos, menu_size, Host::IsWebBrowserAvailable() ? 5 : 4))
 	{
 		ResetFocusHere();
 
@@ -1602,6 +1620,13 @@ void FullscreenUI::DrawLandingWindow()
 				FSUI_CSTR("Launch a game from a file, disc, or starts the console without any disc inserted.")))
 		{
 			s_current_main_window = MainWindowType::StartGame;
+			QueueResetFocus(FocusResetType::WindowChanged);
+		}
+
+		if (Host::IsWebBrowserAvailable() && HorizontalMenuSvgItem("fullscreenui/browser.svg", FSUI_CSTR("Browser"),
+												 FSUI_CSTR("Look something up or download files.")))
+		{
+			s_current_main_window = MainWindowType::Browser;
 			QueueResetFocus(FocusResetType::WindowChanged);
 		}
 
@@ -1711,6 +1736,85 @@ void FullscreenUI::DrawStartGameWindow()
 		footer.emplace_back(gamepad ? ICON_PF_LEFT_SHOULDER_L1 " " ICON_PF_RIGHT_SHOULDER_R1 : ICON_PF_KEY_Q " " ICON_PF_KEY_E, FSUI_VSTR("Change Page"));
 	const bool swapNorthWest = ImGuiManager::IsGamepadNorthWestSwapped();
 	footer.emplace_back(gamepad ? (swapNorthWest ? glyphs.north : glyphs.west) : ICON_PF_F1, FSUI_VSTR("Load Global State"));
+	footer.emplace_back(gamepad ? glyphs.confirm(circleOK) : ICON_PF_ENTER, FSUI_VSTR("Select"));
+	footer.emplace_back(gamepad ? glyphs.cancel(circleOK) : ICON_PF_ESC, pages ? FSUI_VSTR("Game Library") : FSUI_VSTR("Back"));
+	SetFullscreenFooterText(footer);
+}
+
+void FullscreenUI::ChooseBrowserDownloadFolder(std::string current)
+{
+	OpenFileSelector(
+		FSUI_ICONSTR(ICON_FA_FOLDER_OPEN, "Download Folder"), true, [](const std::string& path) {
+			if (path.empty())
+				return;
+
+			if (WebBrowser::CanSaveIn(path))
+			{
+				WebBrowser::SetDownloadDirectory(path);
+				CloseFileSelector();
+				return;
+			}
+			MenuSounds::Play(MenuSounds::Sound::NotPossible);
+			ShowToast({}, fmt::format(FSUI_FSTR("Nothing can be saved in {}. Please choose another folder."), path), Host::OSD_WARNING_DURATION);
+		},
+		{}, std::move(current));
+}
+
+void FullscreenUI::DrawBrowserWindow()
+{
+	ImVec2 menu_pos, menu_size;
+	DrawLandingTemplate(&menu_pos, &menu_size);
+
+	ImGui::PushStyleColor(ImGuiCol_Text, UIBackgroundTextColor);
+
+	// Looking for the folder reads files, once per second is enough.
+	static std::string s_directory;
+	static double s_directory_time = -1.0;
+	if (const double now = ImGui::GetTime(); s_directory_time < 0.0 || now < s_directory_time || now - s_directory_time > 1.0)
+	{
+		s_directory = WebBrowser::GetDownloadDirectory();
+		s_directory_time = now;
+	}
+
+	const bool pages = ArePagesShown();
+	const WebBrowser::Status status = WebBrowser::GetStatus();
+	if (BeginHorizontalMenu("browser_window", menu_pos, menu_size, pages ? 3 : 4))
+	{
+		ResetFocusHere();
+
+		if (HorizontalMenuSvgItem("fullscreenui/browser.svg", FSUI_CSTR("Open Browser"),
+				FSUI_CSTR("Look something up or download files. It only runs while it's open.")))
+		{
+			Host::OpenWebBrowser(false);
+		}
+
+		if (HorizontalMenuSvgItem("fullscreenui/downloads.svg", FSUI_CSTR("Downloads"), WebBrowser::DescribeDownloads(status).c_str()))
+			Host::OpenWebBrowser(true);
+
+		if (HorizontalMenuSvgItem("fullscreenui/folder.svg", FSUI_CSTR("Download Folder"), s_directory.c_str()))
+		{
+			ChooseBrowserDownloadFolder(s_directory);
+			s_directory_time = -1.0;
+		}
+
+		if ((!pages && HorizontalMenuSvgItem("fullscreenui/back-icon.svg", FSUI_CSTR("Back"),
+						   FSUI_CSTR("Return to the previous menu."))) ||
+			(!AreAnyDialogsOpen() && !ImGuiFullscreen::IsMessageBoxDialogOpen() && WantsToCloseMenu()))
+		{
+			SwitchToLanding();
+		}
+	}
+
+	ImGui::PopStyleColor();
+	EndHorizontalMenu();
+
+	const bool gamepad = IsGamepadInputSource();
+	const bool circleOK = ImGui::GetIO().ConfigNavSwapGamepadButtons;
+	const auto glyphs = GetGamepadGlyphs();
+	std::vector<std::pair<const char*, std::string_view>> footer;
+	footer.emplace_back(gamepad ? glyphs.dpad_lr : ICON_PF_ARROW_LEFT ICON_PF_ARROW_RIGHT, FSUI_VSTR("Navigate"));
+	if (pages)
+		footer.emplace_back(gamepad ? ICON_PF_LEFT_SHOULDER_L1 " " ICON_PF_RIGHT_SHOULDER_R1 : ICON_PF_KEY_Q " " ICON_PF_KEY_E, FSUI_VSTR("Change Page"));
 	footer.emplace_back(gamepad ? glyphs.confirm(circleOK) : ICON_PF_ENTER, FSUI_VSTR("Select"));
 	footer.emplace_back(gamepad ? glyphs.cancel(circleOK) : ICON_PF_ESC, pages ? FSUI_VSTR("Game Library") : FSUI_VSTR("Back"));
 	SetFullscreenFooterText(footer);

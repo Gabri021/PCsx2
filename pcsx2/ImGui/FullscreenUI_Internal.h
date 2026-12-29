@@ -155,6 +155,7 @@ namespace FullscreenUI
 		Landing,
 		StartGame,
 		Exit,
+		Browser,
 		GameList,
 		GameListSettings,
 		Settings,
@@ -245,6 +246,8 @@ namespace FullscreenUI
 	void DrawLandingWindow();
 	void DrawStartGameWindow();
 	void DrawExitWindow();
+	void DrawBrowserWindow();
+	void ChooseBrowserDownloadFolder(std::string current);
 	void DrawPauseMenu(MainWindowType type);
 	void ExitFullscreenAndOpenURL(const std::string_view url);
 	void CopyTextToClipboard(std::string title, const std::string_view text);

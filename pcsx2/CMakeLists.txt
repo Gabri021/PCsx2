@@ -70,6 +70,7 @@ set(pcsx2Sources
 	COP2.cpp
 	Counters.cpp
 	CoverPictures.cpp
+	WebBrowser.cpp
 	Dmac.cpp
 	GameDatabase.cpp
 	Elfheader.cpp
@@ -161,6 +162,7 @@ set(pcsx2Headers
 	COP0.h
 	Counters.h
 	CoverPictures.h
+	WebBrowser.h
 	Dmac.h
 	GameDatabase.h
 	Elfheader.h

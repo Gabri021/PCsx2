@@ -19,6 +19,7 @@
 #include "Patch.h"
 #include "USB/USB.h"
 #include "VMManager.h"
+#include "WebBrowser.h"
 #include "ps2/BiosTools.h"
 #include "DEV9/ATA/HddCreate.h"
 #include "DEV9/pcap_io.h"
@@ -2355,7 +2356,7 @@ void FullscreenUI::DrawInterfaceSettingsPage()
 		FSUI_CSTR("Selects the color style to be used for Big Picture Mode."),
 		"UI", "FullscreenUITheme", "Dark", s_theme_name, s_theme_value, std::size(s_theme_name), true);
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_TABLE_COLUMNS, "Everything On One Screen"),
-		FSUI_CSTR("Shows Game Library, Start Game, Settings and Exit at the top, instead of a main menu. L1 and R1 switch between them."), "UI",
+		FSUI_CSTR("Shows Game Library, Start Game, Browser, Settings and Exit at the top, instead of a main menu. L1 and R1 switch between them."), "UI",
 		"FullscreenUIPages", true);
 	DrawToggleSetting(
 		bsi, FSUI_ICONSTR(ICON_FA_LIST, "Default To Game List"), FSUI_CSTR("When Big Picture mode is started, the game list will be displayed instead of the main menu."), "UI", "FullscreenUIDefaultToGameList", true,
@@ -2388,6 +2389,30 @@ void FullscreenUI::DrawInterfaceSettingsPage()
 	DrawToggleSetting(bsi, FSUI_ICONSTR(ICON_FA_CIRCLE_INFO, "Use Save State Selector"),
 		FSUI_CSTR("Show a save state selector UI when switching slots instead of showing a notification bubble."),
 		"EmuCore", "UseSavestateSelector", true);
+
+	if (Host::IsWebBrowserAvailable() && !IsEditingGameSettings(bsi))
+	{
+		MenuHeading(FSUI_CSTR("Browser"));
+
+		static std::string s_directory;
+		static double s_directory_time = -1.0;
+		if (const double now = ImGui::GetTime(); s_directory_time < 0.0 || now < s_directory_time || now - s_directory_time > 1.0)
+		{
+			s_directory = WebBrowser::GetDownloadDirectory(bsi->GetStringValue("Browser", "DownloadDirectory", "")); // the settings are locked here
+			s_directory_time = now;
+		}
+		if (MenuButton(FSUI_ICONSTR(ICON_FA_FOLDER_OPEN, "Download Folder"), s_directory.c_str()))
+			ChooseBrowserDownloadFolder(s_directory);
+
+		bool pause = bsi->GetBoolValue("Browser", "PauseWhilePlaying", false);
+		if (ToggleButton(FSUI_ICONSTR(ICON_FA_DOWNLOAD, "Pause Downloads While Playing"),
+				FSUI_CSTR("Downloads of the browser wait until the game is closed. Otherwise they go on in the background, the game always comes first."), &pause))
+		{
+			bsi->SetBoolValue("Browser", "PauseWhilePlaying", pause);
+			SetSettingsChanged(bsi);
+			Host::UpdateWebBrowserSettings();
+		}
+	}
 
 	MenuHeading(FSUI_CSTR("Background"));
 

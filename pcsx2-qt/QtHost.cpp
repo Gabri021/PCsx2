@@ -7,6 +7,7 @@
 #include "GameList/GameListWidget.h"
 #include "LogWindow.h"
 #include "MainWindow.h"
+#include "BrowserProcess.h"
 #include "QtHost.h"
 #include "QtProgressCallback.h"
 #include "QtUtils.h"
@@ -80,7 +81,6 @@ namespace QtHost
 	static void RegisterTypes();
 	static void InitializeClipboard();
 	static bool RunSetupWizard();
-	static bool ShouldUseGamingModeInterface();
 	static void DisplayStartupError(VMBootResult result, const QString& message);
 	std::optional<bool> DownloadFile(QWidget* parent, const QString& title, std::string url, std::vector<u8>* data);
 } // namespace QtHost
@@ -947,11 +947,13 @@ void Host::OnVMStarted()
 {
 	g_emu_thread->updatePerformanceMetrics(true);
 	emit g_emu_thread->onVMStarted();
+	QtHost::RunOnUIThread([]() { BrowserProcess::SetGameRunning(true); });
 }
 
 void Host::OnVMDestroyed()
 {
 	emit g_emu_thread->onVMStopped();
+	QtHost::RunOnUIThread([]() { BrowserProcess::SetGameRunning(false); });
 	g_emu_thread->startBackgroundControllerPollTimer();
 }
 
@@ -2643,6 +2645,7 @@ int main(int argc, char* argv[])
 
 shutdown_and_exit:
 	// Shutting down.
+	BrowserProcess::Stop();
 	EmuThread::stop();
 	if (g_main_window)
 	{

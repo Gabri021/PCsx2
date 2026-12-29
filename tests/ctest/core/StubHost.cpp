@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "pcsx2/WebBrowser.h"
 #include "pcsx2/Achievements.h"
 #include "pcsx2/GS.h"
 #include "pcsx2/GameList.h"
@@ -58,6 +59,19 @@ bool Host::InBatchMode()
 bool Host::InNoGUIMode()
 {
 	return false;
+}
+
+bool Host::IsWebBrowserAvailable()
+{
+	return false;
+}
+
+void Host::OpenWebBrowser(bool show_downloads)
+{
+}
+
+void Host::UpdateWebBrowserSettings()
+{
 }
 
 bool Host::CopyTextToClipboard(const std::string_view text)

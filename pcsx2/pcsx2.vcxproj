@@ -380,6 +380,7 @@
     <ClCompile Include="FW.cpp" />
     <ClCompile Include="PerformanceMetrics.cpp" />
     <ClCompile Include="CoverPictures.cpp" />
+    <ClCompile Include="WebBrowser.cpp" />
     <ClCompile Include="GameProfile.cpp" />
     <ClCompile Include="SpeedRegulator.cpp" />
     <ClCompile Include="Recording\InputRecording.cpp" />
@@ -834,6 +835,7 @@
     <ClInclude Include="FW.h" />
     <ClInclude Include="PerformanceMetrics.h" />
     <ClInclude Include="CoverPictures.h" />
+    <ClInclude Include="WebBrowser.h" />
     <ClInclude Include="GameProfile.h" />
     <ClInclude Include="SpeedRegulator.h" />
     <ClInclude Include="Recording\InputRecording.h" />

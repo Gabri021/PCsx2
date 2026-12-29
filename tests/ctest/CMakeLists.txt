@@ -25,3 +25,9 @@ endmacro()
 
 add_subdirectory(common)
 add_subdirectory(core)
+
+# It's in pcsx2-browser, but should run together with the others.
+if(TARGET browser_test)
+	add_dependencies(unittests browser_test)
+	add_test(NAME browser_test COMMAND browser_test)
+endif()
