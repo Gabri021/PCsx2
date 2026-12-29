@@ -387,8 +387,8 @@ if [ "$BUILD_WEBENGINE" -ne 0 ]; then
 	cd "qtwebengine-everywhere-src-$QTWEBENGINE"
 	mkdir build
 	cd build
-	# Some of the files need more than 1 GB of memory to compile, the inner ninja gets NINJAFLAGS when this is configured.
-	WEBENGINE_JOBS=$(awk -v cpus="$NPROCS" '/MemTotal/ { jobs = int($2 / 1500000); if (jobs > cpus) jobs = cpus; if (jobs < 1) jobs = 1; print jobs }' /proc/meminfo)
+	# Some of the files need 3 GB of memory to compile, the inner ninja gets NINJAFLAGS when this is configured.
+	WEBENGINE_JOBS=$(awk -v cpus="$NPROCS" '/MemTotal/ { jobs = int($2 / 3000000); if (jobs > cpus) jobs = cpus; if (jobs < 1) jobs = 1; print jobs }' /proc/meminfo)
 	export NINJAFLAGS="-j$WEBENGINE_JOBS"
 	"$INSTALLDIR/bin/qt-configure-module" .. -webengine-proprietary-codecs -no-webengine-spellchecker -- -DCMAKE_PREFIX_PATH="$INSTALLDIR"
 	cmake --build . --parallel "$WEBENGINE_JOBS"
